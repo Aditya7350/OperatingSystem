@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+dist/
+build/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+query
+
+# Logs
+*.log
+logs/
+
+# Python tools
+.pytest_cache/
+.mypy_cache/
+
+# Local database dumps
+*.dump
+*.backup
+
+# Temporary files
+*.tmp
+*.temp
