@@ -201,10 +201,12 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 print("\n REGISTERED ROUTES ")
 for route in app.routes:
-    methods = ",".join(route.methods) if hasattr(route, "methods") else ""
-    print(f"{methods:15} {route.path}")
-print("=\n")
+    path = getattr(route, "path", None)
+    methods = getattr(route, "methods", None)
 
+    if path is not None:
+        method_text = ",".join(sorted(methods)) if methods else ""
+        print(f"{method_text:15} {path}")
 # ── Run ───────────────────────────────────────────────────────
 # if __name__ == "__main__":
 #     import uvicorn
@@ -222,32 +224,3 @@ if __name__ == "__main__":
         port=port,
         reload=False,
     )
-# if __name__ == "__main__":
-#     import uvicorn
-#     import selectors
-
-#     port = int(os.getenv("PORT", 4000))
-
-#     if sys.platform == "win32":
-#         selector = selectors.SelectSelector()
-#         loop = asyncio.SelectorEventLoop(selector)
-#         asyncio.set_event_loop(loop)
-
-#         config = uvicorn.Config(
-#             app,
-#             host="0.0.0.0",
-#             port=port,
-#             reload=False,
-#             loop="asyncio",
-#         )
-
-#         server = uvicorn.Server(config)
-#         loop.run_until_complete(server.serve())
-
-#     else:
-#         uvicorn.run(
-#             app,
-#             host="0.0.0.0",
-#             port=port,
-#             reload=False,
-#         )
