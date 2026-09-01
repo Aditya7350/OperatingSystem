@@ -193,6 +193,49 @@ async def get_admin_phones() -> list[dict]:
     return [dict(r) for r in rows]
 
 
+async def send_employee_note_alert(
+    admin_phones, employee_name: str, task_title: str, note: str
+) -> None:
+    """Notify every configured admin when an employee adds a note."""
+    message = (
+        f"📝 *Employee Update*\n\n"
+        f"Employee: *{employee_name}*\n"
+        f"Task: *{task_title}*\n"
+        f"Note: {note}"
+    )
+    for admin in admin_phones:
+        phone = admin["phone"] if isinstance(admin, dict) else admin
+        name = admin.get("name", phone) if isinstance(admin, dict) else phone
+        try:
+            await send_whatsapp(phone, message)
+        except Exception as exc:
+            logger.warning(f"[Employee note] Failed for {name}: {exc}")
+
+
+async def send_task_completion_summary(
+    admin_phones,
+    employee_name: str,
+    task_title: str,
+    notes: str | None,
+    description: str | None,
+) -> None:
+    """Send admins the employee's complete task completion summary."""
+    message = (
+        f"✅ *Task Complete*\n\n"
+        f"Employee: *{employee_name}*\n"
+        f"Task: *{task_title}*\n\n"
+        f"*Work description:*\n{description or '—'}\n\n"
+        f"*Employee notes:*\n{notes or '—'}"
+    )
+    for admin in admin_phones:
+        phone = admin["phone"] if isinstance(admin, dict) else admin
+        name = admin.get("name", phone) if isinstance(admin, dict) else phone
+        try:
+            await send_whatsapp(phone, message)
+        except Exception as exc:
+            logger.warning(f"[Task completion] Failed for {name}: {exc}")
+
+
 async def run_morning_digest(server_url: str):
     admins = await get_admin_phones()
     pending = await fetch_one("SELECT COUNT(*) AS c FROM tasks WHERE status = 'pending_approval'")
