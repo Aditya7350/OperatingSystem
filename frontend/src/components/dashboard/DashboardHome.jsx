@@ -5,6 +5,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { CheckCircle, Clock, AlertCircle, TrendingUp } from 'lucide-react';
 import OrchestrationPanel from '../admin/OrchestrationPanel';
 import LiveWarRoom from '../admin/LiveWarRoom';
+import EmployeeUpdates from '../admin/EmployeeUpdates';
 
 function StatCard({ icon: Icon, label, value, color }) {
   return (
@@ -68,6 +69,8 @@ export default function DashboardHome() {
         <StatCard icon={AlertCircle}  label="In Progress"       value={active}    color="bg-blue-500/10 text-blue-400" />
         <StatCard icon={CheckCircle}  label="Tasks Completed"   value={completed} color="bg-emerald-500/10 text-emerald-400" />
       </div>
+
+      <EmployeeUpdates />
 
       {/* Agent Grid */}
       <div>

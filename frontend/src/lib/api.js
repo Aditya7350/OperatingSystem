@@ -72,6 +72,7 @@ export const createAssignment  = (data)   => API.post('/api/assignments/', data)
 export const bulkAssign        = (data)   => API.post('/api/assignments/bulk', data).then(r => r.data);
 export const updateAssignment  = (id, data) => API.put(`/api/assignments/${id}`, data).then(r => r.data);
 export const deleteAssignment  = (id)     => API.delete(`/api/assignments/${id}`).then(r => r.data);
+export const getRecentEmployeeNotes = () => API.get('/api/assignments/notes/recent').then(r => r.data);
 
 // ==================== APPROVAL ====================
 export const getPendingUsers   = ()       => API.get('/api/auth/pending').then(r => r.data);
