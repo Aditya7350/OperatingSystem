@@ -2,7 +2,7 @@
 # Assignment Engine — FIXED UUID casting
 # ============================================================
 from src.config.db import fetch_one, fetch_all, execute
-from config.logger import logger
+from src.config.logger import logger
 
 
 DEPARTMENT_SKILLS = {

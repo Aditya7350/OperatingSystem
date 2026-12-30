@@ -19,7 +19,7 @@ from src.middleware.auth import (
 
 router = APIRouter()
 
-SERVER_URL = os.getenv("SERVER_URL", "http://192.168.1.42:3000")
+SERVER_URL = os.getenv("SERVER_URL", "http://192.168.1.42:4000")
 TWILIO_NUMBER = os.getenv("TWILIO_WHATSAPP_FROM", "+14155238886")
 SANDBOX_KEYWORD = os.getenv("TWILIO_SANDBOX_KEYWORD", "join seldom-aboard")
 
@@ -29,7 +29,8 @@ class SelfRegisterRequest(BaseModel):
     email: str
     phone: str
     password: str
-    department: str = "General"
+    department: str
+    position: str
 
 class ResetPasswordRequest(BaseModel):
     newPassword: str
@@ -55,6 +56,10 @@ async def self_register(body: SelfRegisterRequest):
         raise HTTPException(400, "Password must be at least 6 characters")
     if len(body.name.strip()) < 2:
         raise HTTPException(400, "Please enter your full name")
+    if not body.department.strip() or len(body.department.strip()) > 120:
+        raise HTTPException(400, "Enter a department or domain (up to 120 characters)")
+    if not body.position.strip() or len(body.position.strip()) > 120:
+        raise HTTPException(400, "Enter a role or position (up to 120 characters)")
 
     phone = clean_phone(body.phone)
     email = body.email.lower().strip()
@@ -82,10 +87,10 @@ async def self_register(body: SelfRegisterRequest):
     color = random_avatar_color()
 
     row = await fetch_one(
-        """INSERT INTO users (name, email, password_hash, phone, role, department, avatar_color, is_active)
-           VALUES ($1, $2, $3, $4, 'employee', $5, $6, TRUE)
-           RETURNING id, name, email, phone, department""",
-        body.name.strip(), email, hashed, phone, body.department, color,
+        """INSERT INTO users (name, email, password_hash, phone, role, department, position, avatar_color, is_active)
+           VALUES ($1, $2, $3, $4, 'employee', $5, $6, $7, FALSE)
+           RETURNING id, name, email, phone, department, position""",
+        body.name.strip(), email, hashed, phone, body.department.strip(), body.position.strip(), color,
     )
     new_user = dict(row)
 
@@ -93,7 +98,7 @@ async def self_register(body: SelfRegisterRequest):
 
     # Notify admins via WhatsApp
     try:
-        from services.whatsappService import send_whatsapp
+        from src.services.whatsappService import send_whatsapp
         admins = await fetch_all(
             "SELECT phone, name FROM users WHERE role='admin' AND is_active=TRUE AND phone IS NOT NULL"
         )
@@ -112,14 +117,14 @@ async def self_register(body: SelfRegisterRequest):
     except Exception as e:
         logger.warning(f"[Register] WhatsApp notify failed: {e}")
 
-    return {"message": "Registration successful! You can login now.", "userId": new_user["id"]}
+    return {"message": "Registration successful! Your account is pending manager approval.", "userId": new_user["id"]}
 
 
 # GET /api/auth/pending  (admin)
 @router.get("/pending")
 async def pending_users(admin: dict = Depends(require_admin)):
     rows = await fetch_all(
-        """SELECT id, name, email, phone, department, avatar_color, created_at
+        """SELECT id, name, email, phone, department, position, avatar_color, created_at
            FROM users WHERE is_active = FALSE AND role = 'employee'
            ORDER BY created_at DESC"""
     )
@@ -132,7 +137,7 @@ async def approve_user(user_id: str, admin: dict = Depends(require_admin)):
     row = await fetch_one(
         """UPDATE users SET is_active = TRUE
            WHERE id = $1 AND is_active = FALSE
-           RETURNING id, name, email, phone, department""",
+           RETURNING id, name, email, phone, department, position""",
         user_id,
     )
     if not row:
@@ -143,7 +148,7 @@ async def approve_user(user_id: str, admin: dict = Depends(require_admin)):
 
     # Send welcome WhatsApp
     try:
-        from services.whatsappService import send_whatsapp
+        from src.services.whatsappService import send_whatsapp
         if user.get("phone"):
             await send_whatsapp(
                 user["phone"],

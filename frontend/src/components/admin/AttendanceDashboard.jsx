@@ -1,218 +1,131 @@
-import { useState, useEffect } from 'react';
-import { Users, Clock, CheckCircle, XCircle, AlertCircle, Calendar, Loader2, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Activity, CalendarDays, CheckCircle, Clock3, Coffee, Loader2, RefreshCw, Search, Users, XCircle } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
-import axios from 'axios';
+import { getAttendanceReport, getLiveAttendance } from '../../lib/api';
 
-function authHeaders() {
-  return { Authorization: `Bearer ${localStorage.getItem('bos_token')}` };
-}
-
-const STATUS_CONFIG = {
-  present:     { label: 'Present',    cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-400' },
-  late:        { label: 'Late',       cls: 'bg-amber-500/10 text-amber-400 border-amber-500/20',   dot: 'bg-amber-400' },
-  half_day:    { label: 'Half Day',   cls: 'bg-blue-500/10 text-blue-400 border-blue-500/20',     dot: 'bg-blue-400' },
-  absent:      { label: 'Absent',     cls: 'bg-red-500/10 text-red-400 border-red-500/20',        dot: 'bg-red-400' },
-  checked_in:  { label: 'Working',    cls: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-400 status-dot-working' },
-  checked_out: { label: 'Left',       cls: 'bg-gray-500/10 text-gray-400 border-gray-500/20',     dot: 'bg-gray-500' },
+const TODAY = new Date().toISOString().slice(0, 10);
+const STATUS = {
+  present: { label: 'Present', tone: 'green' },
+  late: { label: 'Late', tone: 'amber' },
+  half_day: { label: 'Half day', tone: 'blue' },
+  absent: { label: 'Absent', tone: 'red' },
+  checked_in: { label: 'Working', tone: 'green' },
+  tea_break: { label: 'On break', tone: 'blue' },
+  emergency_break: { label: 'On break', tone: 'amber' },
+  checked_out: { label: 'Shift ended', tone: 'gray' },
 };
 
-function StatCard({ icon: Icon, label, value, color }) {
-  return (
-    <div className="card p-4 flex items-center gap-3">
-      <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${color}`}>
-        <Icon size={18} />
-      </div>
-      <div>
-        <p className="text-2xl font-bold text-white">{value}</p>
-        <p className="text-xs text-gray-500">{label}</p>
-      </div>
-    </div>
-  );
+function StatusBadge({ status }) {
+  const config = STATUS[status] || STATUS.absent;
+  return <span className={`attendance-status attendance-status-${config.tone}`}><i />{config.label}</span>;
+}
+
+function SummaryCard({ icon: Icon, label, value, tint }) {
+  return <article className="attendance-summary-card"><span className={`attendance-summary-icon attendance-icon-${tint}`}><Icon size={18} /></span><div><small>{label}</small><strong>{value}</strong></div></article>;
+}
+
+function EmployeeMark({ employee }) {
+  const initials = employee.name?.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'T';
+  return <span className="attendance-avatar" style={{ '--avatar-color': employee.avatar_color || '#786cf0' }}>{initials}</span>;
+}
+
+function time(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? '—' : format(parsed, 'h:mm a');
 }
 
 export default function AttendanceDashboard() {
-  const [tab,       setTab]       = useState('live');
-  const [live,      setLive]      = useState([]);
-  const [report,    setReport]    = useState(null);
-  const [date,      setDate]      = useState(new Date().toISOString().split('T')[0]);
-  const [loading,   setLoading]   = useState(true);
-  const [lastUpdate, setLastUpdate] = useState(new Date());
+  const [view, setView] = useState('live');
+  const [live, setLive] = useState([]);
+  const [report, setReport] = useState(null);
+  const [date, setDate] = useState(TODAY);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+  const [lastUpdate, setLastUpdate] = useState(null);
 
+  const loadData = useCallback(async (quiet = false) => {
+    if (quiet) setRefreshing(true); else setLoading(true);
+    setError('');
+    try {
+      if (view === 'live') {
+        setLive(await getLiveAttendance());
+        setLastUpdate(new Date());
+      } else {
+        setReport(await getAttendanceReport(date));
+      }
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Attendance data could not be loaded. Check the server and try again.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [view, date]);
+
+  useEffect(() => { loadData(); }, [loadData]);
   useEffect(() => {
-    loadData();
-    // Auto-refresh live view every 30 seconds
-    const interval = setInterval(() => {
-      if (tab === 'live') loadLive();
-    }, 30000);
+    if (view !== 'live') return undefined;
+    const interval = setInterval(() => loadData(true), 30000);
     return () => clearInterval(interval);
-  }, [tab, date]);
+  }, [view, loadData]);
 
-  async function loadData() {
-    setLoading(true);
-    if (tab === 'live') await loadLive();
-    else await loadReport();
-    setLoading(false);
-  }
+  const filteredLive = useMemo(() => live.filter(employee => {
+    const search = query.trim().toLowerCase();
+    return !search || employee.name?.toLowerCase().includes(search) || employee.department?.toLowerCase().includes(search);
+  }), [live, query]);
+  const filteredReport = useMemo(() => (report?.employees || []).filter(employee => {
+    const search = query.trim().toLowerCase();
+    return !search || employee.name?.toLowerCase().includes(search) || employee.department?.toLowerCase().includes(search);
+  }), [report, query]);
 
-  async function loadLive() {
-    try {
-      const r = await axios.get('/api/attendance/live', { headers: authHeaders() });
-      setLive(r.data);
-      setLastUpdate(new Date());
-    } catch (err) { console.error(err); }
-  }
+  const working = live.filter(employee => employee.current_status === 'checked_in').length;
+  const breaks = live.filter(employee => ['tea_break', 'emergency_break'].includes(employee.current_status)).length;
+  const ended = live.filter(employee => employee.current_status === 'checked_out').length;
+  const absent = live.filter(employee => employee.current_status === 'absent').length;
 
-  async function loadReport() {
-    try {
-      const r = await axios.get(`/api/attendance/report?date=${date}`, { headers: authHeaders() });
-      setReport(r.data);
-    } catch (err) { console.error(err); }
-  }
+  return <section className="attendance-page page-enter">
+    <header className="attendance-heading"><div><span className="eyebrow">People operations</span><h1>Attendance</h1><p>See who’s working today or review attendance for a past date.</p></div><button className="button button-quiet attendance-refresh" onClick={() => loadData(true)} disabled={refreshing}><RefreshCw size={15} className={refreshing ? 'spin' : ''} /> Refresh</button></header>
 
-  const checkedInNow = live.filter(e => e.current_status === 'checked_in').length;
-  const checkedOut   = live.filter(e => e.current_status === 'checked_out').length;
-  const absent       = live.filter(e => e.current_status === 'absent').length;
-
-  return (
-    <div className="max-w-5xl mx-auto space-y-4">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-white">Attendance</h1>
-        <button onClick={loadData} className="btn-secondary text-xs flex items-center gap-2">
-          <RefreshCw size={12} /> Refresh
-        </button>
+    <div className="attendance-toolbar">
+      <div className="attendance-tabs" role="tablist" aria-label="Attendance view">
+        <button className={view === 'live' ? 'active' : ''} role="tab" aria-selected={view === 'live'} onClick={() => { setView('live'); setQuery(''); }}><Activity size={15} /> Live status</button>
+        <button className={view === 'report' ? 'active' : ''} role="tab" aria-selected={view === 'report'} onClick={() => { setView('report'); setQuery(''); }}><CalendarDays size={15} /> Daily report</button>
       </div>
-
-      {/* Tabs */}
-      <div className="flex gap-2">
-        {[
-          { key: 'live',   label: '🟢 Live Status' },
-          { key: 'report', label: '📊 Daily Report' },
-        ].map(t => (
-          <button key={t.key} onClick={() => setTab(t.key)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              tab === t.key ? 'bg-violet-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-gray-200'
-            }`}>
-            {t.label}
-          </button>
-        ))}
+      <div className="attendance-controls">
+        {view === 'report' && <label className="attendance-date">Date<input type="date" value={date} max={TODAY} onChange={event => setDate(event.target.value || TODAY)} /></label>}
+        <label className="attendance-search"><Search size={15} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Find an employee" aria-label="Find an employee" /></label>
       </div>
-
-      {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 size={24} className="animate-spin text-gray-600" />
-        </div>
-      ) : tab === 'live' ? (
-        <>
-          {/* Live stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <StatCard icon={Users}       label="Total Employees" value={live.length}    color="bg-gray-700 text-gray-300" />
-            <StatCard icon={CheckCircle} label="Working Now"     value={checkedInNow}  color="bg-emerald-500/10 text-emerald-400" />
-            <StatCard icon={Clock}       label="Checked Out"     value={checkedOut}    color="bg-blue-500/10 text-blue-400" />
-            <StatCard icon={XCircle}     label="Absent"          value={absent}        color="bg-red-500/10 text-red-400" />
-          </div>
-
-          <p className="text-xs text-gray-600">Last updated: {format(lastUpdate, 'hh:mm:ss a')} · Auto-refreshes every 30s</p>
-
-          {/* Live employee list */}
-          <div className="card divide-y divide-gray-800">
-            {live.map(emp => {
-              const sc = STATUS_CONFIG[emp.current_status] || STATUS_CONFIG.absent;
-              return (
-                <div key={emp.id} className="flex items-center gap-3 px-4 py-3">
-                  {/* Avatar */}
-                  <div className="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
-                    style={{ background: emp.avatar_color || '#6D28D9' }}>
-                    {emp.name.charAt(0).toUpperCase()}
-                  </div>
-                  {/* Info */}
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-medium text-white truncate">{emp.name}</p>
-                      <span className={`w-2 h-2 rounded-full flex-shrink-0 ${sc.dot}`} />
-                    </div>
-                    <p className="text-xs text-gray-500">{emp.department}</p>
-                  </div>
-                  {/* Times */}
-                  <div className="hidden sm:flex items-center gap-4 text-xs text-gray-500">
-                    {emp.check_in && (
-                      <span>In: {format(new Date(emp.check_in), 'hh:mm a')}</span>
-                    )}
-                    {emp.check_out && (
-                      <span>Out: {format(new Date(emp.check_out), 'hh:mm a')}</span>
-                    )}
-                    {emp.hours_so_far && (
-                      <span className="text-violet-400">{Number(emp.hours_so_far).toFixed(1)}h</span>
-                    )}
-                  </div>
-                  {/* Status badge */}
-                  <span className={`badge border text-xs flex-shrink-0 ${sc.cls}`}>{sc.label}</span>
-                </div>
-              );
-            })}
-            {live.length === 0 && (
-              <p className="px-4 py-12 text-center text-gray-600 text-sm">No employees found</p>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          {/* Date picker */}
-          <div className="flex items-center gap-3">
-            <input type="date" value={date} onChange={e => setDate(e.target.value)}
-              className="input text-sm" max={new Date().toISOString().split('T')[0]} />
-            <button onClick={loadReport} className="btn-primary text-sm">Load Report</button>
-          </div>
-
-          {report && (
-            <>
-              {/* Summary stats */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <StatCard icon={Users}       label="Total"    value={report.summary.total}    color="bg-gray-700 text-gray-300" />
-                <StatCard icon={CheckCircle} label="Present"  value={report.summary.present}  color="bg-emerald-500/10 text-emerald-400" />
-                <StatCard icon={AlertCircle} label="Late"     value={report.summary.late}     color="bg-amber-500/10 text-amber-400" />
-                <StatCard icon={Clock}       label="Half Day" value={report.summary.half_day} color="bg-blue-500/10 text-blue-400" />
-                <StatCard icon={XCircle}     label="Absent"   value={report.summary.absent}   color="bg-red-500/10 text-red-400" />
-              </div>
-
-              {/* Report table */}
-              <div className="card divide-y divide-gray-800">
-                <div className="grid grid-cols-5 px-4 py-2 text-xs font-medium text-gray-500 uppercase tracking-wider">
-                  <span className="col-span-2">Employee</span>
-                  <span>Check In</span>
-                  <span>Check Out</span>
-                  <span>Status</span>
-                </div>
-                {report.employees.map(emp => {
-                  const sc = STATUS_CONFIG[emp.status] || STATUS_CONFIG.absent;
-                  return (
-                    <div key={emp.id} className="grid grid-cols-5 px-4 py-3 items-center">
-                      <div className="col-span-2 flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold"
-                          style={{ background: emp.avatar_color || '#6D28D9' }}>
-                          {emp.name.charAt(0)}
-                        </div>
-                        <div>
-                          <p className="text-sm text-white">{emp.name}</p>
-                          <p className="text-xs text-gray-500">{emp.department}</p>
-                        </div>
-                      </div>
-                      <span className="text-sm text-gray-300">
-                        {emp.check_in ? format(new Date(emp.check_in), 'hh:mm a') : '—'}
-                      </span>
-                      <span className="text-sm text-gray-300">
-                        {emp.check_out ? format(new Date(emp.check_out), 'hh:mm a') : '—'}
-                        {emp.total_hours ? <span className="text-xs text-violet-400 ml-1">({emp.total_hours}h)</span> : ''}
-                      </span>
-                      <span className={`badge border text-xs w-fit ${sc.cls}`}>{sc.label}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </>
-      )}
     </div>
-  );
+
+    {error && <div className="attendance-alert" role="alert">{error}<button onClick={() => loadData()}>Try again</button></div>}
+    {loading ? <div className="attendance-loading"><Loader2 size={22} className="spin" /> Loading attendance…</div> : view === 'live' ? <>
+      <div className="attendance-context"><div><strong>Today’s team</strong><span>{lastUpdate ? `Updated at ${format(lastUpdate, 'h:mm a')} · refreshes every 30 seconds` : 'Live attendance'}</span></div><span className="attendance-live-pill"><i /> Live</span></div>
+      <div className="attendance-summary-grid">
+        <SummaryCard icon={Users} label="Team members" value={live.length} tint="violet" />
+        <SummaryCard icon={CheckCircle} label="Working now" value={working} tint="green" />
+        <SummaryCard icon={Coffee} label="On break" value={breaks} tint="blue" />
+        <SummaryCard icon={Clock3} label="Shift ended" value={ended} tint="gray" />
+        <SummaryCard icon={XCircle} label="Absent" value={absent} tint="red" />
+      </div>
+      <div className="attendance-list-card"><div className="attendance-list-heading"><div><h2>Team status</h2><p>{filteredLive.length} {filteredLive.length === 1 ? 'person' : 'people'}</p></div></div>
+        {filteredLive.length === 0 ? <div className="attendance-empty">{live.length ? 'No employees match your search.' : 'No attendance records are available yet.'}</div> : <div className="attendance-people-list">{filteredLive.map(employee => <article className="attendance-person-row" key={employee.id}><EmployeeMark employee={employee} /><div className="attendance-person-main"><strong>{employee.name}</strong><small>{employee.department || 'Team member'}</small></div><div className="attendance-time-block"><small>Check in</small><span>{time(employee.check_in)}</span></div><div className="attendance-time-block attendance-checkout"><small>Check out</small><span>{time(employee.check_out)}</span></div><div className="attendance-hours">{employee.hours_so_far ? `${Number(employee.hours_so_far).toFixed(1)} h` : '—'}</div><StatusBadge status={employee.current_status} /></article>)}</div>}
+      </div>
+    </> : <>
+      <div className="attendance-context"><div><strong>{date === TODAY ? 'Today’s report' : format(parseISO(date), 'EEEE, MMM d, yyyy')}</strong><span>Check-in and shift details by employee</span></div><span className="attendance-report-pill">Daily summary</span></div>
+      {report && <>
+        <div className="attendance-summary-grid attendance-report-summary">
+          <SummaryCard icon={Users} label="Team members" value={report.summary.total} tint="violet" />
+          <SummaryCard icon={CheckCircle} label="Present" value={report.summary.present} tint="green" />
+          <SummaryCard icon={Clock3} label="Late" value={report.summary.late} tint="amber" />
+          <SummaryCard icon={Activity} label="Half day" value={report.summary.half_day} tint="blue" />
+          <SummaryCard icon={XCircle} label="Absent" value={report.summary.absent} tint="red" />
+        </div>
+        <div className="attendance-list-card"><div className="attendance-list-heading"><div><h2>Attendance details</h2><p>{filteredReport.length} {filteredReport.length === 1 ? 'person' : 'people'}</p></div></div>
+          {filteredReport.length === 0 ? <div className="attendance-empty">{report.employees?.length ? 'No employees match your search.' : 'No employees are available for this date.'}</div> : <div className="attendance-table-wrap"><table className="attendance-table"><thead><tr><th>Employee</th><th>Check in</th><th>Check out</th><th>Hours</th><th>Status</th></tr></thead><tbody>{filteredReport.map(employee => <tr key={employee.id}><td><span className="attendance-table-person"><EmployeeMark employee={employee} /><span><strong>{employee.name}</strong><small>{employee.department || 'Team member'}</small></span></span></td><td>{time(employee.check_in)}</td><td>{time(employee.check_out)}</td><td>{employee.total_hours ? `${Number(employee.total_hours).toFixed(1)} h` : '—'}</td><td><StatusBadge status={employee.status} /></td></tr>)}</tbody></table></div>}
+        </div>
+      </>}
+    </>}
+  </section>;
 }

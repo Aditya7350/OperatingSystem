@@ -1,0 +1,3 @@
+Offer exactly three free 15-minute discovery-call slots from 10:00 to 18:00 IST.
+After selection, create a "Discovery call" calendar event with a Meet link.
+Store the event ID and set status "booked". Never offer times outside the lead's selected timezone window.

@@ -4,10 +4,8 @@ import { getUsers, register, updateUser, deactivateUser, createAssignment, bulkA
 import { format, parseISO } from 'date-fns';
 import PendingApprovals from './PendingApprovals';
 
-const DEPT_OPTIONS = ['Engineering','Sales','Marketing','Finance','Operations','HR','Legal','Support','Design','Product'];
-
 function AddEmployeeModal({ onClose, onAdded }) {
-  const [form, setForm] = useState({ name: '', email: '', password: '', department: 'Engineering', role: 'employee' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', department: '', position: '', role: 'employee' });
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState('');
 
@@ -36,12 +34,15 @@ function AddEmployeeModal({ onClose, onAdded }) {
                 className="input w-full text-sm" placeholder="John Doe" required />
             </div>
             <div>
-              <label className="text-xs text-gray-500 mb-1 block">Department</label>
-              <select value={form.department} onChange={e => setForm(f => ({...f, department: e.target.value}))}
-                className="input w-full text-sm">
-                {DEPT_OPTIONS.map(d => <option key={d}>{d}</option>)}
-              </select>
+              <label className="text-xs text-gray-500 mb-1 block">Department or domain *</label>
+              <input value={form.department} onChange={e => setForm(f => ({...f, department: e.target.value}))}
+                className="input w-full text-sm" placeholder="e.g. Data Science" required maxLength={120} />
             </div>
+          </div>
+          <div>
+            <label className="text-xs text-gray-500 mb-1 block">Role or position *</label>
+            <input value={form.position} onChange={e => setForm(f => ({...f, position: e.target.value}))}
+              className="input w-full text-sm" placeholder="e.g. Data Analyst" required maxLength={120} />
           </div>
           <div>
             <label className="text-xs text-gray-500 mb-1 block">Email *</label>
@@ -54,7 +55,7 @@ function AddEmployeeModal({ onClose, onAdded }) {
               className="input w-full text-sm" placeholder="Min 6 characters" required minLength={6} />
           </div>
           <div>
-            <label className="text-xs text-gray-500 mb-1 block">Role</label>
+            <label className="text-xs text-gray-500 mb-1 block">Account access</label>
             <select value={form.role} onChange={e => setForm(f => ({...f, role: e.target.value}))}
               className="input w-full text-sm">
               <option value="employee">Employee</option>
@@ -173,7 +174,7 @@ function EmployeeRow({ employee, onRefresh }) {
             {employee.role === 'admin' && <span className="badge bg-violet-500/10 text-violet-400 border-violet-500/20 text-xs">Admin</span>}
             {!employee.is_active && <span className="badge bg-gray-500/10 text-gray-400 border-gray-500/20 text-xs">Inactive</span>}
           </div>
-          <p className="text-xs text-gray-500">{employee.email} · {employee.department || 'No dept'}</p>
+          <p className="text-xs text-gray-500">{employee.email} · {employee.department || 'No domain'}{employee.position ? ` · ${employee.position}` : ''}</p>
         </div>
         {/* Stats */}
         <div className="hidden sm:flex items-center gap-4 text-xs text-gray-500">
@@ -245,7 +246,8 @@ export default function EmployeeManager() {
   const filtered = employees.filter(e =>
     e.name.toLowerCase().includes(search.toLowerCase()) ||
     e.email.toLowerCase().includes(search.toLowerCase()) ||
-    (e.department || '').toLowerCase().includes(search.toLowerCase())
+    (e.department || '').toLowerCase().includes(search.toLowerCase()) ||
+    (e.position || '').toLowerCase().includes(search.toLowerCase())
   );
 
   const active   = employees.filter(e => e.is_active).length;
@@ -266,7 +268,7 @@ export default function EmployeeManager() {
 
       {/* Search */}
       <input value={search} onChange={e => setSearch(e.target.value)}
-        className="input w-full text-sm" placeholder="Search by name, email or department…" />
+        className="input w-full text-sm" placeholder="Search by name, email, domain or position…" />
       {/* Pending Approvals */}
       <PendingApprovals />
       {/* Employee list */}

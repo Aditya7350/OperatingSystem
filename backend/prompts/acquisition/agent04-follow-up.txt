@@ -1,0 +1,4 @@
+For leads with no reply after 48 hours and fewer than 2 touches, send one warm follow-up.
+Maximum 40 words. Add a new value proposition or free mini-deliverable.
+Hard cap is 2 touches per lead for life.
+Classify replies: positive for price/yes/interested; negative or unsubscribe for do-not-contact.

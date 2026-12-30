@@ -3,15 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { Bot, Loader2, Eye, EyeOff, CheckCircle } from 'lucide-react';
 import axios from 'axios';
 
-const DEPARTMENTS = [
-  'Sales', 'Marketing', 'Finance', 'HR', 'Operations',
-  'Engineering', 'Legal', 'Support', 'Design', 'Product', 'Other'
-];
-
 export default function RegisterPage() {
   const navigate = useNavigate();
   const [form, setForm] = useState({
-    name: '', email: '', phone: '', password: '', department: 'Sales'
+    name: '', email: '', phone: '', password: '', department: '', position: ''
   });
   const [showPw,   setShowPw]   = useState(false);
   const [loading,  setLoading]  = useState(false);
@@ -29,7 +24,7 @@ export default function RegisterPage() {
       await axios.post('/api/auth/self-register', form);
       setSuccess(true);
     } catch (err) {
-      setError(err.response?.data?.error || 'Registration failed. Please try again.');
+      setError(err.response?.data?.detail || err.response?.data?.error || 'Registration failed. Please try again.');
     } finally { setLoading(false); }
   }
 
@@ -42,25 +37,8 @@ export default function RegisterPage() {
           </div>
           <h1 className="text-xl font-bold text-white mb-2">Registration Successful!</h1>
           <p className="text-gray-400 text-sm mb-6">
-            Your account is pending approval from admin. You will receive a WhatsApp message on <span className="text-white">{form.phone}</span> once approved.
+            Your account is waiting for manager approval. You can sign in once your account is approved.
           </p>
-          <div className="card p-4 text-left space-y-3 mb-6">
-            <p className="text-sm font-medium text-white">While you wait — set up WhatsApp notifications:</p>
-            <div className="space-y-2 text-sm text-gray-400">
-              <div className="flex gap-2">
-                <span className="text-violet-400 font-mono w-4">1.</span>
-                <span>Save this number in your WhatsApp contacts: <span className="text-white font-mono">{import.meta.env.VITE_TWILIO_NUMBER || '+14155238886'}</span></span>
-              </div>
-              <div className="flex gap-2">
-                <span className="text-violet-400 font-mono w-4">2.</span>
-                <span>Send this message to that number: <span className="text-white font-mono bg-gray-800 px-2 py-0.5 rounded">{import.meta.env.VITE_SANDBOX_KEYWORD || 'join seldom-aboard'}</span></span>
-              </div>
-              <div className="flex gap-2">
-                <span className="text-violet-400 font-mono w-4">3.</span>
-                <span>Wait for admin approval — you'll get a WhatsApp confirmation!</span>
-              </div>
-            </div>
-          </div>
           <button onClick={() => navigate('/login')} className="btn-primary w-full py-2.5">
             Go to Login
           </button>
@@ -77,7 +55,7 @@ export default function RegisterPage() {
           <div className="w-14 h-14 rounded-2xl bg-violet-600 flex items-center justify-center mb-4">
             <Bot size={28} className="text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-white">Join Business OS</h1>
+          <h1 className="text-2xl font-bold text-white">Join Daymark</h1>
           <p className="text-gray-500 text-sm mt-1">Create your employee account</p>
         </div>
 
@@ -104,7 +82,7 @@ export default function RegisterPage() {
             {/* Phone */}
             <div>
               <label className="block text-sm font-medium text-gray-400 mb-1.5">
-                WhatsApp Number * <span className="text-gray-600 font-normal">(for task notifications)</span>
+                Contact Phone *
               </label>
               <input
                 type="tel" value={form.phone} onChange={e => update('phone', e.target.value)}
@@ -113,15 +91,19 @@ export default function RegisterPage() {
               <p className="text-xs text-gray-600 mt-1">Indian numbers: enter with or without +91</p>
             </div>
 
-            {/* Department */}
+            {/* Department or domain */}
             <div>
-              <label className="block text-sm font-medium text-gray-400 mb-1.5">Department *</label>
-              <select
-                value={form.department} onChange={e => update('department', e.target.value)}
-                className="input w-full"
-              >
-                {DEPARTMENTS.map(d => <option key={d} value={d}>{d}</option>)}
-              </select>
+              <label className="block text-sm font-medium text-gray-400 mb-1.5">Department or domain *</label>
+              <input value={form.department} onChange={e => update('department', e.target.value)}
+                className="input w-full" placeholder="e.g., Cloud Security, Data Science, Product Design" required maxLength={120} />
+              <p className="text-xs text-gray-600 mt-1">Enter the area that best describes your work.</p>
+            </div>
+
+            {/* Position */}
+            <div>
+              <label className="block text-sm font-medium text-gray-400 mb-1.5">Role or position *</label>
+              <input value={form.position} onChange={e => update('position', e.target.value)}
+                className="input w-full" placeholder="e.g., Backend Engineer, UX Researcher" required maxLength={120} />
             </div>
 
             {/* Password */}

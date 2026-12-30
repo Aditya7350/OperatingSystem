@@ -75,6 +75,7 @@ export default function PendingApprovals() {
               <div className="flex gap-3 mt-1 text-xs text-gray-500">
                 <span>📱 {user.phone}</span>
                 <span>🏢 {user.department}</span>
+                {user.position && <span>{user.position}</span>}
                 <span>⏰ {formatDistanceToNow(new Date(user.created_at), { addSuffix: true })}</span>
               </div>
             </div>

@@ -3,15 +3,15 @@ from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from src.config.db import fetch_one, fetch_all, execute
-from config.logger import logger
-from middleware.auth import require_auth, require_admin
-from services.socket_manager import manager
-from services.assignment_engine import (
+from src.config.logger import logger
+from src.middleware.auth import require_auth, require_admin
+from src.services.socket_manager import manager
+from src.services.assignment_engine import (
     find_best_employee_for_task, update_employee_workload, recalculate_performance_score,
 )
-from services.task_briefing import generate_briefing
-from services.agent_review import review_submitted_work
-from services.claudeService import ceo_orchestrate
+from src.services.task_briefing import generate_briefing
+from src.services.agent_review import review_submitted_work
+from src.services.claudeService import ceo_orchestrate
 
 router = APIRouter()
 
@@ -201,17 +201,34 @@ async def approve_and_auto_assign(session_id: str, admin: dict = Depends(require
         # Send WhatsApp notification
         try:
             if best.get("phone"):
-                from services.whatsappService import send_whatsapp
-                await send_whatsapp(best["phone"],
-                    f"📋 *New Task Assigned*\n\n"
-                    f"From: {task_dict['agent_name']}\n"
-                    f"Task: *{task_dict['title']}*\n"
-                    f"Priority: {task_dict['priority'].upper()}\n"
-                    f"Due: {due}\n\n"
-                    f"Open your dashboard to see the full briefing.\n\n"
-                    f"— AI Business OS")
+                from src.services.whatsappService import send_task_template
+                await send_task_template(
+                    to=best["phone"],
+                    employee_name=best["name"],
+                    agent_name=task_dict["agent_name"],
+                    task_title=task_dict["title"],
+                    priority=task_dict["priority"],
+                    due_date=due,
+                )
         except Exception as e:
             logger.warning(f"[Orchestration] WhatsApp notify failed: {e}")
+
+        # Send Email notification
+        try:
+            if best.get("email"):
+                from src.services.emailService import send_task_assignment_email
+                await send_task_assignment_email(
+                    to_email=best["email"],
+                    employee_name=best["name"],
+                    task_title=task_dict["title"],
+                    priority=task_dict["priority"],
+                    due_date=due,
+                    description=task_dict.get("description"),
+                    assigned_by_name=task_dict.get("agent_name", "AI Orchestrator"),
+                    assignment_id=str(assignment_row["id"]),
+                )
+        except Exception as e:
+            logger.warning(f"[Orchestration] Email notify failed: {e}")
 
         assigned.append({
             "task_id": str(task_dict["id"]),

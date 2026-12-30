@@ -18,7 +18,15 @@ router = APIRouter()
 # POST /api/payroll/generate (admin)
 @router.post("/generate")
 async def generate_payroll(month: str | None = None, admin: dict = Depends(require_admin)):
+    import calendar
     m = month or date.today().strftime("%Y-%m")
+    try:
+        year, mon = int(m.split("-")[0]), int(m.split("-")[1])
+        last_day = calendar.monthrange(year, mon)[1]
+    except Exception:
+        raise HTTPException(400, "Invalid month format. Expected YYYY-MM.")
+    start_date = f"{year:04d}-{mon:02d}-01"
+    end_date = f"{year:04d}-{mon:02d}-{last_day:02d}"
 
     employees = await fetch_all(
         "SELECT id, name, department FROM users WHERE role = 'employee' AND is_active = TRUE"
@@ -38,7 +46,7 @@ async def generate_payroll(month: str | None = None, admin: dict = Depends(requi
         # Attendance data
         att = await fetch_all(
             "SELECT status, total_hours FROM attendance WHERE user_id = $1 AND date >= $2 AND date <= $3",
-            uid, f"{m}-01", f"{m}-31",
+            uid, start_date, end_date,
         )
         att_records = [dict(a) for a in att]
 
@@ -51,8 +59,8 @@ async def generate_payroll(month: str | None = None, admin: dict = Depends(requi
         leaves = await fetch_all(
             """SELECT SUM(days) AS total FROM leaves
                WHERE user_id = $1 AND status = 'approved'
-               AND start_date >= $2 AND end_date <= $3""",
-            uid, f"{m}-01", f"{m}-31",
+               AND start_date <= $3 AND end_date >= $2""",
+            uid, start_date, end_date,
         )
         leave_days = float(leaves[0]["total"] or 0) if leaves else 0
 
@@ -61,14 +69,11 @@ async def generate_payroll(month: str | None = None, admin: dict = Depends(requi
             """SELECT SUM(overtime_hours) AS total FROM overtime_logs
                WHERE user_id = $1 AND status = 'approved'
                AND date >= $2 AND date <= $3""",
-            uid, f"{m}-01", f"{m}-31",
+            uid, start_date, end_date,
         )
         ot_hours = float(ot[0]["total"] or 0) if ot else 0
 
-        # Calculate
-        import calendar
-        year, mon = int(m.split("-")[0]), int(m.split("-")[1])
-        working_days = sum(1 for d in range(1, calendar.monthrange(year, mon)[1] + 1)
+        working_days = sum(1 for d in range(1, last_day + 1)
                           if date(year, mon, d).weekday() < 5)
 
         absent = max(0, working_days - present - half_days - leave_days)

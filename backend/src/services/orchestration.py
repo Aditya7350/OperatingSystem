@@ -235,6 +235,23 @@ async def approve_and_auto_assign(session_id: str, admin: dict = Depends(require
         except Exception as e:
             logger.warning(f"[Orchestration] WhatsApp notify failed: {e}")
 
+        # Send Email notification
+        try:
+            if best.get("email"):
+                from services.emailService import send_task_assignment_email
+                await send_task_assignment_email(
+                    to_email=best["email"],
+                    employee_name=best["name"],
+                    task_title=task_dict["title"],
+                    priority=task_dict["priority"],
+                    due_date=due,
+                    description=task_dict.get("description"),
+                    assigned_by_name=task_dict.get("agent_name", "AI Orchestrator"),
+                    assignment_id=str(assignment_row["id"]),
+                )
+        except Exception as e:
+            logger.warning(f"[Orchestration] Email notify failed: {e}")
+
         assigned.append({
             "task_id": str(task_dict["id"]),
             "assignment_id": str(assignment_row["id"]),

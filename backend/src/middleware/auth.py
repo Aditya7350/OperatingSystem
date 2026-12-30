@@ -52,7 +52,7 @@ async def require_auth(
 
     # Load fresh user from DB — same query as Node version
     row = await fetch_one(
-        "SELECT id, name, email, role, department, avatar_color, is_active, phone "
+        "SELECT id, name, email, role, department, position, avatar_color, is_active, phone "
         "FROM users WHERE id = $1",
         decoded["userId"],
     )

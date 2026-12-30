@@ -17,6 +17,7 @@ class UpdateUserRequest(BaseModel):
     name: str | None = None
     email: str | None = None
     department: str | None = None
+    position: str | None = None
     role: str | None = None
     is_active: bool | None = None
     password: str | None = None
@@ -26,7 +27,7 @@ class UpdateUserRequest(BaseModel):
 @router.get("/")
 async def list_users(admin: dict = Depends(require_admin)):
     rows = await fetch_all(
-        """SELECT u.id, u.name, u.email, u.role, u.department, u.avatar_color,
+        """SELECT u.id, u.name, u.email, u.role, u.department, u.position, u.avatar_color,
                   u.is_active, u.last_login, u.created_at,
                   COUNT(a.id) FILTER (WHERE a.status = 'pending')   AS pending_tasks,
                   COUNT(a.id) FILTER (WHERE a.status = 'completed') AS completed_tasks
@@ -45,7 +46,7 @@ async def get_user(user_id: str, user: dict = Depends(require_auth)):
         raise HTTPException(403, "Forbidden")
 
     row = await fetch_one(
-        "SELECT id, name, email, role, department, avatar_color, is_active, last_login FROM users WHERE id = $1",
+        "SELECT id, name, email, role, department, position, avatar_color, is_active, last_login FROM users WHERE id = $1",
         user_id,
     )
     if not row:
@@ -68,6 +69,9 @@ async def update_user(user_id: str, body: UpdateUserRequest, admin: dict = Depen
     if body.department is not None:
         vals.append(body.department)
         sets.append(f"department = ${len(vals)}")
+    if body.position is not None:
+        vals.append(body.position)
+        sets.append(f"position = ${len(vals)}")
     if body.role is not None:
         vals.append(body.role)
         sets.append(f"role = ${len(vals)}")
@@ -84,7 +88,7 @@ async def update_user(user_id: str, body: UpdateUserRequest, admin: dict = Depen
     vals.append(user_id)
     sql = f"""UPDATE users SET {', '.join(sets)}, updated_at = NOW()
               WHERE id = ${len(vals)}
-              RETURNING id, name, email, role, department, is_active"""
+              RETURNING id, name, email, role, department, position, is_active"""
 
     row = await fetch_one(sql, *vals)
     return dict(row)

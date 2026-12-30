@@ -26,6 +26,7 @@ class RegisterRequest(BaseModel):
     email: str
     password: str
     department: str | None = None
+    position: str | None = None
     role: str = "employee"
 
 
@@ -56,6 +57,7 @@ async def login(body: LoginRequest):
             "email": row["email"],
             "role": row["role"],
             "department": row["department"],
+            "position": row["position"],
             "avatar_color": row["avatar_color"],
         },
     }
@@ -74,10 +76,10 @@ async def register(body: RegisterRequest, user: dict = Depends(require_admin)):
     color = random_avatar_color()
 
     row = await fetch_one(
-        """INSERT INTO users (name, email, password_hash, role, department, avatar_color)
-           VALUES ($1, $2, $3, $4, $5, $6)
-           RETURNING id, name, email, role, department, avatar_color""",
-        body.name, email, hashed, body.role, body.department, color,
+        """INSERT INTO users (name, email, password_hash, role, department, position, avatar_color)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           RETURNING id, name, email, role, department, position, avatar_color""",
+        body.name, email, hashed, body.role, body.department, body.position, color,
     )
     return dict(row)
 

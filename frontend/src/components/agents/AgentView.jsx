@@ -31,7 +31,7 @@ export default function AgentView() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
-  if (!agent) return <div className="text-gray-500 text-sm p-8">Loading agent…</div>;
+  if (!agent) return <div className="text-gray-500 text-sm p-8">Loading department…</div>;
 
   const cfg    = AGENT_CONFIG[agent.role] || AGENT_CONFIG.ceo;
   const status = STATUS_CONFIG[agent.status] || STATUS_CONFIG.idle;
@@ -70,12 +70,13 @@ export default function AgentView() {
 
   return (
     <div className="max-w-5xl mx-auto h-full flex flex-col gap-4">
-      {/* Agent Header */}
+      {/* Department Header */}
       <div className={`card p-4 flex items-center gap-4 border ${cfg.bgClass}`}>
-        <div className="text-4xl">{cfg.emoji}</div>
+        <div className={`agent-profile-mark ${cfg.textClass}`}>{cfg.label === 'CEO' ? 'L' : cfg.label.slice(0, 1)}</div>
         <div className="flex-1">
           <div className="flex items-center gap-2">
-            <h1 className={`font-bold text-lg ${cfg.textClass}`}>{agent.name}</h1>
+              <h1 className={`font-bold text-lg ${cfg.textClass}`}>{cfg.label === 'CEO' ? 'Leadership' : cfg.label}</h1>
+              <span className="text-xs text-gray-500">{agent.name}</span>
             <span className={`badge border ${cfg.bgClass} ${cfg.textClass}`}>{cfg.label}</span>
             <span className="flex items-center gap-1.5 text-xs text-gray-400">
               <span className={`w-2 h-2 rounded-full ${status.dotClass}`} />
@@ -134,7 +135,7 @@ export default function AgentView() {
             {messages.map(msg => (
               <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 {msg.role === 'assistant' && (
-                  <span className="text-xl mr-2 mt-1 leading-none flex-shrink-0">{cfg.emoji}</span>
+                  <span className="agent-message-mark mr-2 mt-1 flex-shrink-0">{cfg.label === 'CEO' ? 'L' : cfg.label.slice(0, 1)}</span>
                 )}
                 <div className={`max-w-[80%] rounded-xl px-4 py-3 text-sm ${
                   msg.role === 'user'
@@ -150,7 +151,7 @@ export default function AgentView() {
             ))}
             {sending && (
               <div className="flex justify-start">
-                <span className="text-xl mr-2">{cfg.emoji}</span>
+                <span className="agent-message-mark mr-2">{cfg.label === 'CEO' ? 'L' : cfg.label.slice(0, 1)}</span>
                 <div className="bg-gray-800 rounded-xl px-4 py-3">
                   <Loader2 size={16} className="animate-spin text-gray-400" />
                 </div>
@@ -175,7 +176,7 @@ export default function AgentView() {
 
         {/* Task sidebar */}
         <div className="w-72 flex-shrink-0 space-y-3 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 280px)' }}>
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Recent Tasks</p>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Recent department tasks</p>
           {agentTasks.slice(0, 10).map(t => {
             const sc = TASK_STATUS_CONFIG[t.status] || TASK_STATUS_CONFIG.pending_approval;
             return (

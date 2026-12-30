@@ -4,15 +4,9 @@
 # full "briefing document" the employee sees
 # ============================================================
 import json
-import os
-import anthropic
 from src.config.db import fetch_one, execute
-from config.logger import logger
-
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
-MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6")
-
-client = anthropic.AsyncAnthropic(api_key=ANTHROPIC_API_KEY) if ANTHROPIC_API_KEY else None
+from src.config.logger import logger
+from src.services.ai_provider import generate_json, get_active_provider
 
 
 async def generate_briefing(
@@ -28,12 +22,11 @@ async def generate_briefing(
     Use the assigned agent's persona to generate a full briefing
     document for the human employee.
     """
-    agent = await fetch_one("SELECT name, role, system_prompt FROM agents WHERE id = %s", agent_id)
+    agent = await fetch_one("SELECT name, role, system_prompt FROM agents WHERE id = $1", agent_id)
     if not agent:
         raise ValueError(f"Agent {agent_id} not found")
 
-    if not client:
-        # Fallback if Anthropic not configured
+    if get_active_provider() == "none":
         briefing_text = _fallback_briefing(agent["name"], task_title, task_description, priority)
         return await _save_briefing(assignment_id, agent_id, briefing_text, "", "", "")
 
@@ -56,32 +49,17 @@ Write a briefing document for {employee_name} in this exact JSON format (no othe
 Be warm, direct, and specific. Give them just enough context to succeed. Do not include any references to being an AI."""
 
     try:
-        response = await client.messages.create(
-            model=MODEL,
-            max_tokens=1024,
+        data = await generate_json(
             system=agent["system_prompt"],
-            messages=[{"role": "user", "content": prompt}],
-        )
-        text = response.content[0].text if response.content else "{}"
-
-        # Strip markdown fences if present
-        clean = text.strip()
-        if clean.startswith("```"):
-            clean = clean.split("\n", 1)[-1]
-        if clean.endswith("```"):
-            clean = clean.rsplit("```", 1)[0]
-        clean = clean.strip()
-
-        try:
-            data = json.loads(clean)
-        except json.JSONDecodeError:
-            logger.warning(f"[Briefing] JSON parse failed, using fallback")
-            data = {
-                "briefing": text[:500],
+            user_prompt=prompt,
+            max_tokens=1024,
+            fallback={
+                "briefing": _fallback_briefing(agent["name"], task_title, task_description, priority),
                 "expected_output": "Complete the task as described.",
                 "deadline_reason": f"This is {priority} priority.",
                 "priority_reason": f"Marked as {priority}.",
-            }
+            },
+        )
 
         return await _save_briefing(
             assignment_id, agent_id,
@@ -92,7 +70,7 @@ Be warm, direct, and specific. Give them just enough context to succeed. Do not 
         )
 
     except Exception as e:
-        logger.error(f"[Briefing] Claude failed: {e}")
+        logger.error(f"[Briefing] AI generation failed: {e}")
         briefing_text = _fallback_briefing(agent["name"], task_title, task_description, priority)
         return await _save_briefing(assignment_id, agent_id, briefing_text, "", "", "")
 

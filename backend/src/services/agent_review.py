@@ -3,16 +3,10 @@
 # Called when employee marks task as "submitted"
 # ============================================================
 import json
-import os
-import anthropic
 from src.config.db import fetch_one
-from config.logger import logger
-from services.assignment_engine import recalculate_performance_score
-
-ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
-MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-4-6")
-
-client = anthropic.AsyncAnthropic(api_key=ANTHROPIC_API_KEY) if ANTHROPIC_API_KEY else None
+from src.config.logger import logger
+from src.services.assignment_engine import recalculate_performance_score
+from src.services.ai_provider import generate_json, get_active_provider
 
 
 async def review_submitted_work(
@@ -23,7 +17,6 @@ async def review_submitted_work(
     The agent that assigned this task reviews the employee's submission.
     Returns a verdict (approved/needs_revision/escalate) with feedback.
     """
-    # Load assignment + briefing + agent context
     assignment = await fetch_one("""
         SELECT a.*, u.name AS employee_name,
                tb.briefing, tb.expected_output,
@@ -32,7 +25,7 @@ async def review_submitted_work(
         JOIN users u ON a.assigned_to = u.id
         LEFT JOIN task_briefings tb ON tb.assignment_id = a.id
         LEFT JOIN agents ag ON ag.id = tb.agent_id
-        WHERE a.id = %s
+        WHERE a.id = $1
     """, assignment_id)
 
     if not assignment:
@@ -40,10 +33,9 @@ async def review_submitted_work(
 
     agent_id = assignment.get("agent_id")
     if not agent_id:
-        # No agent = admin-created task, no auto review
         return {"verdict": "pending_admin", "message": "Waiting for admin review"}
 
-    if not client:
+    if get_active_provider() == "none":
         return await _save_review(
             assignment_id, str(agent_id),
             score=75, verdict="approved",
@@ -85,45 +77,40 @@ Scoring guide:
 Be fair and specific. Reference concrete parts of their submission."""
 
     try:
-        response = await client.messages.create(
-            model=MODEL,
-            max_tokens=1024,
+        data = await generate_json(
             system=assignment["system_prompt"] or "You are a helpful AI department head.",
-            messages=[{"role": "user", "content": prompt}],
+            user_prompt=prompt,
+            max_tokens=1024,
+            fallback={
+                "score": 75,
+                "verdict": "approved",
+                "feedback": "Submission received and logged for review.",
+                "strengths": "",
+                "improvements": "",
+                "revision_notes": "",
+            },
         )
-        text = response.content[0].text if response.content else "{}"
 
-        clean = text.strip()
-        if clean.startswith("```"):
-            clean = clean.split("\n", 1)[-1]
-        if clean.endswith("```"):
-            clean = clean.rsplit("```", 1)[0]
-        clean = clean.strip()
-
-        try:
-            data = json.loads(clean)
-        except json.JSONDecodeError:
-            logger.warning("[Review] JSON parse failed")
-            data = {"score": 75, "verdict": "approved", "feedback": text[:500],
-                    "strengths": "", "improvements": "", "revision_notes": ""}
+        verdict = data.get("verdict", "approved")
+        if verdict not in ("approved", "needs_revision", "escalate"):
+            verdict = "approved"
+        score = max(0, min(100, int(data.get("score", 75))))
 
         result = await _save_review(
             assignment_id, str(agent_id),
-            score=int(data.get("score", 75)),
-            verdict=data.get("verdict", "approved"),
+            score=score,
+            verdict=verdict,
             feedback=data.get("feedback", ""),
             strengths=data.get("strengths", ""),
             improvements=data.get("improvements", ""),
             revision_notes=data.get("revision_notes", ""),
         )
 
-        # Update employee's performance score
         await recalculate_performance_score(str(assignment["assigned_to"]))
-
         return result
 
     except Exception as e:
-        logger.error(f"[Review] Claude failed: {e}")
+        logger.error(f"[Review] AI review failed: {e}")
         return await _save_review(
             assignment_id, str(agent_id),
             score=75, verdict="approved",

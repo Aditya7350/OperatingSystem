@@ -8,6 +8,7 @@
 # PUT    /api/leaves/{id}/reject  — admin: reject
 # GET    /api/leaves/team         — admin: team leave calendar
 # ============================================================
+import calendar
 from datetime import date, timedelta
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
@@ -30,44 +31,66 @@ class LeaveAction(BaseModel):
     admin_note: str = ""
 
 
+ALLOWED_LEAVE_TYPES = {"casual", "sick", "earned", "comp_off"}
+
+
+def _validate_leave_type(leave_type: str) -> str:
+    lt = (leave_type or "").strip().lower()
+    if lt not in ALLOWED_LEAVE_TYPES:
+        raise HTTPException(400, f"Invalid leave_type. Allowed: {', '.join(sorted(ALLOWED_LEAVE_TYPES))}")
+    return lt
+
+
+def _month_bounds(month_str: str) -> tuple[str, str]:
+    try:
+        year, mon = int(month_str.split("-")[0]), int(month_str.split("-")[1])
+        last_day = calendar.monthrange(year, mon)[1]
+        return f"{year:04d}-{mon:02d}-01", f"{year:04d}-{mon:02d}-{last_day:02d}"
+    except Exception:
+        raise HTTPException(400, "Invalid month format. Expected YYYY-MM.")
+
+
 # POST /api/leaves — apply
 @router.post("/", status_code=201)
 async def apply_leave(body: LeaveRequest, user: dict = Depends(require_auth)):
+    leave_type = _validate_leave_type(body.leave_type)
+    if body.days <= 0:
+        raise HTTPException(400, "Days must be greater than zero")
     # Check balance
     year = int(body.start_date[:4])
     balance = await _get_or_create_balance(user["id"], year)
-    col_total = f"{body.leave_type}_total"
-    col_used = f"{body.leave_type}_used"
+    col_total = f"{leave_type}_total"
+    col_used = f"{leave_type}_used"
     available = balance.get(col_total, 0) - balance.get(col_used, 0)
 
-    if body.days > available and body.leave_type != "comp_off":
-        raise HTTPException(400, f"Insufficient {body.leave_type} leave. Available: {available}")
+    if body.days > available and leave_type != "comp_off":
+        raise HTTPException(400, f"Insufficient {leave_type} leave. Available: {available}")
 
     row = await fetch_one(
         """INSERT INTO leaves (user_id, leave_type, start_date, end_date, days, reason)
            VALUES ($1, $2, $3, $4, $5, $6) RETURNING *""",
-        user["id"], body.leave_type, body.start_date, body.end_date, body.days, body.reason,
+        user["id"], leave_type, body.start_date, body.end_date, body.days, body.reason,
     )
     result = dict(row)
 
     # Notify admin
     await manager.emit_to_dashboard("leave:new", {
-        "userName": user["name"], "type": body.leave_type,
+        "userName": user["name"], "type": leave_type,
         "dates": f"{body.start_date} to {body.end_date}", "days": body.days,
     })
 
     # WhatsApp notify admins
     try:
-        from services.whatsappService import send_whatsapp, get_admin_phones
+        from src.services.whatsappService import send_whatsapp, get_admin_phones
         admins = await get_admin_phones()
         for admin in admins:
             await send_whatsapp(admin["phone"],
                 f"📋 *Leave Request*\n\n"
                 f"👤 *{user['name']}*\n"
-                f"Type: {body.leave_type.title()}\n"
+                f"Type: {leave_type.title()}\n"
                 f"Dates: {body.start_date} → {body.end_date} ({body.days} days)\n"
                 f"Reason: {body.reason or 'Not specified'}\n\n"
-                f"— AI Business OS")
+                f"— Daymark OS")
     except Exception as e:
         logger.warning(f"WhatsApp leave notify failed: {e}")
 
@@ -137,7 +160,9 @@ async def approve_leave(leave_id: str, body: LeaveAction = LeaveAction(), admin:
 
     # Deduct from balance
     year = leave["start_date"].year if hasattr(leave["start_date"], "year") else int(str(leave["start_date"])[:4])
-    col_used = f"{leave['leave_type']}_used"
+    leave_type = _validate_leave_type(leave["leave_type"])
+    col_used = f"{leave_type}_used"
+    await _get_or_create_balance(str(leave["user_id"]), year)
     await execute(
         f"UPDATE leave_balances SET {col_used} = {col_used} + $1, updated_at = NOW() WHERE user_id = $2 AND year = $3",
         float(leave["days"]), leave["user_id"], year,
@@ -172,13 +197,14 @@ async def reject_leave(leave_id: str, body: LeaveAction = LeaveAction(), admin: 
 @router.get("/team")
 async def team_leave_calendar(month: str | None = None, admin: dict = Depends(require_admin)):
     m = month or date.today().strftime("%Y-%m")
+    start_date, end_date = _month_bounds(m)
     rows = await fetch_all(
         """SELECT l.*, u.name, u.department, u.avatar_color
            FROM leaves l JOIN users u ON l.user_id = u.id
            WHERE l.status = 'approved'
            AND l.start_date <= $1 AND l.end_date >= $2
            ORDER BY l.start_date""",
-        f"{m}-31", f"{m}-01",
+        end_date, start_date,
     )
     return [dict(r) for r in rows]
 

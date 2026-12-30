@@ -1,20 +1,16 @@
-# ============================================================
-# Assignments Routes — migrated from routes/assignments.js
-# GET    /api/assignments
-# GET    /api/assignments/today
-# GET    /api/assignments/user/{user_id}
-# POST   /api/assignments
-# POST   /api/assignments/bulk
-# PUT    /api/assignments/{id}
-# DELETE /api/assignments/{id}
-# ============================================================
 from datetime import date
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Depends, Query
 from pydantic import BaseModel
 from src.config.db import fetch_one, fetch_all, execute
+from src.config.logger import logger
 from src.middleware.auth import require_auth, require_admin
 from src.services.socket_manager import manager
+from src.services.whatsappService import (
+    get_admin_phones,
+    send_employee_note_alert,
+    send_task_completion_summary,
+)
 
 router = APIRouter()
 
@@ -43,6 +39,27 @@ class UpdateAssignment(BaseModel):
     description: str | None = None
 
 
+async def notify_admin_on_note(assignment: dict) -> None:
+    admins = await get_admin_phones()
+    await send_employee_note_alert(
+        admins,
+        assignment["employee_name"],
+        assignment["title"],
+        assignment["notes"],
+    )
+
+
+async def notify_admin_on_completion(assignment: dict) -> None:
+    admins = await get_admin_phones()
+    await send_task_completion_summary(
+        admins,
+        assignment["employee_name"],
+        assignment["title"],
+        assignment.get("notes"),
+        assignment.get("description"),
+    )
+
+
 # GET /api/assignments
 @router.get("/")
 async def list_assignments(
@@ -54,10 +71,10 @@ async def list_assignments(
     sql = """
         SELECT a.*,
           u.name AS assigned_to_name, u.email AS assigned_to_email, u.avatar_color AS user_color,
-          b.name AS assigned_by_name
+          COALESCE(b.name, 'AI Orchestrator') AS assigned_by_name
         FROM assignments a
-        JOIN users u ON a.assigned_to = u.id
-        JOIN users b ON a.assigned_by = b.id
+        LEFT JOIN users u ON a.assigned_to = u.id
+        LEFT JOIN users b ON a.assigned_by = b.id
         WHERE 1=1
     """
     params = []
@@ -95,10 +112,10 @@ async def today_assignments(
     sql = """
         SELECT a.*,
           u.name AS assigned_to_name, u.avatar_color AS user_color,
-          b.name AS assigned_by_name
+          COALESCE(b.name, 'AI Orchestrator') AS assigned_by_name
         FROM assignments a
-        JOIN users u ON a.assigned_to = u.id
-        JOIN users b ON a.assigned_by = b.id
+        LEFT JOIN users u ON a.assigned_to = u.id
+        LEFT JOIN users b ON a.assigned_by = b.id
         WHERE a.due_date = $1
     """
     params = [today_str]
@@ -117,14 +134,29 @@ async def today_assignments(
 @router.get("/user/{user_id}")
 async def user_assignments(user_id: str, admin: dict = Depends(require_admin)):
     rows = await fetch_all(
-        """SELECT a.*, b.name AS assigned_by_name
+        """SELECT a.*, COALESCE(b.name, 'AI Orchestrator') AS assigned_by_name
            FROM assignments a
-           JOIN users b ON a.assigned_by = b.id
+           LEFT JOIN users b ON a.assigned_by = b.id
            WHERE a.assigned_to = $1
            ORDER BY a.due_date ASC, a.created_at DESC""",
         user_id,
     )
     return [dict(r) for r in rows]
+
+
+# GET /api/assignments/notes/recent (admin only)
+@router.get("/notes/recent")
+async def recent_employee_notes(admin: dict = Depends(require_admin)):
+    rows = await fetch_all(
+        """SELECT a.id, a.title, a.status, a.notes, a.description, a.updated_at,
+                  u.name AS employee_name
+           FROM assignments a
+           JOIN users u ON a.assigned_to = u.id
+           WHERE a.notes IS NOT NULL AND a.notes <> ''
+           ORDER BY a.updated_at DESC
+           LIMIT 20"""
+    )
+    return [dict(row) for row in rows]
 
 
 # POST /api/assignments
@@ -152,6 +184,24 @@ async def create_assignment(body: CreateAssignment, user: dict = Depends(require
 
     # Notify via socket
     await manager.emit_to_user(body.assignedTo, "assignment:new", result)
+
+    # Send Email notification
+    try:
+        emp = await fetch_one("SELECT name, email FROM users WHERE id = $1", body.assignedTo)
+        if emp and emp.get("email"):
+            from src.services.emailService import send_task_assignment_email
+            await send_task_assignment_email(
+                to_email=emp["email"],
+                employee_name=emp["name"],
+                task_title=body.title,
+                priority=body.priority or "normal",
+                due_date=body.dueDate,
+                description=body.description,
+                assigned_by_name=user.get("name", "Admin"),
+                assignment_id=str(row["id"]),
+            )
+    except Exception as e:
+        logger.warning(f"[Assignments] Email notify failed: {e}")
 
     return result
 
@@ -182,6 +232,24 @@ async def bulk_assign(body: BulkAssignment, user: dict = Depends(require_admin))
         created.append(result)
         await manager.emit_to_user(uid, "assignment:new", result)
 
+        # Send Email notification
+        try:
+            emp = await fetch_one("SELECT name, email FROM users WHERE id = $1", uid)
+            if emp and emp.get("email"):
+                from src.services.emailService import send_task_assignment_email
+                await send_task_assignment_email(
+                    to_email=emp["email"],
+                    employee_name=emp["name"],
+                    task_title=body.title,
+                    priority=body.priority or "normal",
+                    due_date=body.dueDate,
+                    description=body.description,
+                    assigned_by_name=user.get("name", "Admin"),
+                    assignment_id=str(row["id"]),
+                )
+        except Exception as e:
+            logger.warning(f"[Assignments] Bulk email notify failed for {uid}: {e}")
+
     return created
 
 
@@ -189,9 +257,11 @@ async def bulk_assign(body: BulkAssignment, user: dict = Depends(require_admin))
 @router.put("/{assignment_id}")
 async def update_assignment(assignment_id: str, body: UpdateAssignment, user: dict = Depends(require_auth)):
     # Employees can only update their own
+    existing = await fetch_one("SELECT assigned_to, status FROM assignments WHERE id = $1", assignment_id)
+    if not existing:
+        raise HTTPException(404, "Assignment not found")
     if user["role"] == "employee":
-        check = await fetch_one("SELECT assigned_to FROM assignments WHERE id = $1", assignment_id)
-        if not check or check["assigned_to"] != user["id"]:
+        if str(existing["assigned_to"]) != str(user["id"]):
             raise HTTPException(403, "Forbidden")
 
     sets = []
@@ -216,8 +286,10 @@ async def update_assignment(assignment_id: str, body: UpdateAssignment, user: di
         vals.append(body.description)
         sets.append(f"description = ${len(vals)}")
 
-    if body.status == "completed":
+    if body.status == "completed" and existing["status"] != "completed":
         sets.append("completed_at = NOW()")
+    elif body.status is not None and body.status != "completed":
+        sets.append("completed_at = NULL")
 
     if not sets:
         raise HTTPException(400, "Nothing to update")
@@ -226,7 +298,23 @@ async def update_assignment(assignment_id: str, body: UpdateAssignment, user: di
     sql = f"UPDATE assignments SET {', '.join(sets)}, updated_at = NOW() WHERE id = ${len(vals)} RETURNING *"
 
     row = await fetch_one(sql, *vals)
-    return dict(row)
+    assignment = await fetch_one(
+        """SELECT a.*, u.name AS employee_name
+           FROM assignments a
+           JOIN users u ON a.assigned_to = u.id
+           WHERE a.id = $1""",
+        assignment_id,
+    )
+    result = dict(assignment)
+
+    if body.notes is not None:
+        await manager.emit_to_dashboard("assignment:note_update", result)
+        await notify_admin_on_note(result)
+
+    if body.status == "completed" and existing["status"] != "completed":
+        await notify_admin_on_completion(result)
+
+    return result
 
 
 # DELETE /api/assignments/{assignment_id}

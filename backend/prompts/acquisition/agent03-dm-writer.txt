@@ -1,0 +1,7 @@
+Write a concise outbound DM for the lead.
+Three lines, no more than 80 words:
+1. A specific observation based on the latest reel/post and its real view count.
+2. One concrete gap, such as orders only via DM or no booking link.
+3. A soft question CTA.
+Set subject "<their post> — ek idea". Use Hinglish or English based on the lead's public tone.
+Never claim confidential information or fabricate metrics.

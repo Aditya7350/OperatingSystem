@@ -10,7 +10,8 @@ CREATE TABLE users (
   email         VARCHAR(150) NOT NULL UNIQUE,
   password_hash VARCHAR(255) NOT NULL,
   role          VARCHAR(20)  NOT NULL DEFAULT 'employee', -- admin | employee
-  department    VARCHAR(50),
+  department    VARCHAR(120),
+  position      VARCHAR(120),
   avatar_color  VARCHAR(20)  DEFAULT '#6D28D9',
   is_active     BOOLEAN      NOT NULL DEFAULT TRUE,
   last_login    TIMESTAMPTZ,

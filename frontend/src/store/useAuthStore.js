@@ -1,10 +1,21 @@
 import { create } from 'zustand';
 
-const stored = localStorage.getItem('bos_user');
 const storedToken = localStorage.getItem('bos_token');
+let stored = null;
+try {
+  stored = JSON.parse(localStorage.getItem('bos_user') || 'null');
+} catch {
+  localStorage.removeItem('bos_user');
+  localStorage.removeItem('bos_token');
+}
+if (!storedToken || !stored) {
+  localStorage.removeItem('bos_user');
+  localStorage.removeItem('bos_token');
+  stored = null;
+}
 
 export const useAuthStore = create((set, get) => ({
-  user:  stored ? JSON.parse(stored) : null,
+  user:  stored,
   token: storedToken || null,
 
   login: (user, token) => {

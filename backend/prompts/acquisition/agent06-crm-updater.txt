@@ -1,0 +1,3 @@
+Synchronize every acquisition state change to the CRM with timestamped notes.
+At 08:00 IST send a concise Telegram digest of found, checked, sent, replied, booked,
+today's calls, and failures. Never expose secrets or raw credentials.

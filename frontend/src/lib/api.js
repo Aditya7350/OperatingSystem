@@ -60,6 +60,7 @@ export const getActivityLogs      = (limit=50) => API.get('/api/analytics/activi
 // ==================== USERS ====================
 export const getUsers          = ()       => API.get('/api/users/').then(r => r.data);
 export const updateUser        = (id, data) => API.put(`/api/users/${id}`, data).then(r => r.data);
+export const deactivateUser    = (id) => API.put(`/api/users/${id}`, { is_active: false }).then(r => r.data);
 export const deleteUser        = (id)     => API.delete(`/api/users/${id}`).then(r => r.data);
 
 // ==================== ASSIGNMENTS ====================
@@ -72,6 +73,7 @@ export const createAssignment  = (data)   => API.post('/api/assignments/', data)
 export const bulkAssign        = (data)   => API.post('/api/assignments/bulk', data).then(r => r.data);
 export const updateAssignment  = (id, data) => API.put(`/api/assignments/${id}`, data).then(r => r.data);
 export const deleteAssignment  = (id)     => API.delete(`/api/assignments/${id}`).then(r => r.data);
+export const getRecentEmployeeNotes = () => API.get('/api/assignments/notes/recent').then(r => r.data);
 
 // ==================== APPROVAL ====================
 export const getPendingUsers   = ()       => API.get('/api/auth/pending').then(r => r.data);
@@ -86,14 +88,102 @@ export const getTodayAttendance= ()       => API.get('/api/attendance/today').th
 export const getMyAttendance   = (month)  => API.get('/api/attendance/my', { params: month ? { month } : {} }).then(r => r.data);
 export const getLiveAttendance = ()       => API.get('/api/attendance/live').then(r => r.data);
 export const getAttendanceReport  = (date) => API.get('/api/attendance/report', { params: date ? { date } : {} }).then(r => r.data);
+export const getWeeklyAttendanceReport = (weekStart) => API.get('/api/attendance/weekly-report', { params: { week_start: weekStart } }).then(r => r.data);
 export const getUserAttendanceSummary = (userId, month) =>
   API.get(`/api/attendance/summary/${userId}`, { params: month ? { month } : {} }).then(r => r.data);
+
+// ==================== PAYROLL ====================
+export const getPayrollReport = (month) => API.get('/api/payroll/report', { params: { month } }).then(r => r.data);
+export const generatePayroll = (month) => API.post('/api/payroll/generate', null, { params: { month } }).then(r => r.data);
+export const finalizePayroll = (id) => API.put(`/api/payroll/${id}/finalize`).then(r => r.data);
+export const exportPayroll = (month) => API.get('/api/payroll/export', { params: { month } }).then(r => r.data);
+
+// ==================== LEAVE MANAGEMENT ====================
+export const getPendingLeaves = () => API.get('/api/leaves/pending').then(r => r.data);
+export const getTeamLeaves = (month) => API.get('/api/leaves/team', { params: { month } }).then(r => r.data);
+export const approveLeave = (id) => API.put(`/api/leaves/${id}/approve`).then(r => r.data);
+export const rejectLeave = (id) => API.put(`/api/leaves/${id}/reject`).then(r => r.data);
+export const getLeaveBalance = () => API.get('/api/leaves/balance').then(r => r.data);
+export const getMyLeaves = () => API.get('/api/leaves/my').then(r => r.data);
+export const requestLeave = (data) => API.post('/api/leaves/', data).then(r => r.data);
+export const getMyPayroll = () => API.get('/api/payroll/my').then(r => r.data);
+
+// ==================== WORK LOGS (DAILY STANDUP) ====================
+export const getTodayWorkLog = () => API.get('/api/work-logs/today').then(r => r.data);
+export const submitWorkLog = (data) => API.post('/api/work-logs/', data).then(r => r.data);
+export const getTeamWorkLogs = (date) => API.get('/api/work-logs/team', { params: date ? { date } : {} }).then(r => r.data);
 
 // ==================== WHATSAPP ====================
 export const getWhatsAppStatus    = ()       => API.get('/api/whatsapp/status').then(r => r.data);
 export const testWhatsApp         = (phone)  => API.post('/api/whatsapp/test', { phone }).then(r => r.data);
 export const triggerMorningDigest = ()       => API.post('/api/whatsapp/digest').then(r => r.data);
 export const triggerOverdueAlert  = ()       => API.post('/api/whatsapp/overdue').then(r => r.data);
+
+// ==================== ACQUISITION ====================
+export const getAcquisitionSummary = (source) =>
+  API.get('/api/acquisition/summary', { params: source ? { source } : {} }).then(r => r.data);
+export const getAcquisitionLeads = (status, source, search) =>
+  API.get('/api/acquisition/leads', {
+    params: {
+      ...(status ? { status } : {}),
+      ...(source ? { source } : {}),
+      ...(search ? { search } : {}),
+    },
+  }).then(r => r.data);
+export const createAcquisitionLead = (data) =>
+  API.post('/api/acquisition/leads', data).then(r => r.data);
+export const updateAcquisitionLead = (id, data) =>
+  API.put(`/api/acquisition/leads/${id}`, data).then(r => r.data);
+export const deleteAcquisitionLead = (id) =>
+  API.delete(`/api/acquisition/leads/${id}`).then(r => r.data);
+export const sendAcquisitionDraft = (id, data = {}) =>
+  API.post(`/api/acquisition/leads/${id}/send-draft`, data).then(r => r.data);
+export const getAcquisitionRuns = () =>
+  API.get('/api/acquisition/runs').then(r => r.data);
+export const runAcquisitionDemo = () =>
+  API.post('/api/acquisition/demo-cycle').then(r => r.data);
+export const purgeAcquisitionDemo = () =>
+  API.delete('/api/acquisition/demo-data').then(r => r.data);
+export const runLeadFinder = (payload = { limit: 25 }) =>
+  API.post('/api/acquisition/run/lead-finder', typeof payload === 'number' ? { limit: payload } : payload).then(r => r.data);
+export const runLeadChecker = (limit = 50) =>
+  API.post('/api/acquisition/run/lead-checker', { limit }).then(r => r.data);
+export const runDmWriter = (min_score = 60, limit = 50) =>
+  API.post('/api/acquisition/run/dm-writer', { min_score, limit }).then(r => r.data);
+export const runAcquisitionFollowUp = () =>
+  API.post('/api/acquisition/run/follow-up').then(r => r.data);
+export const runAcquisitionCallBooker = () =>
+  API.post('/api/acquisition/run/call-booker').then(r => r.data);
+
+// ==================== INBOX (IMAP + AI TRIAGE) ====================
+export const getInboxSummary = () =>
+  API.get('/api/inbox/summary').then(r => r.data);
+export const getInboxEmails = (params = {}) =>
+  API.get('/api/inbox/', { params }).then(r => r.data);
+export const syncInboxEmails = (limit = 20) =>
+  API.post('/api/inbox/sync', { limit }).then(r => r.data);
+export const updateInboxEmail = (id, data) =>
+  API.put(`/api/inbox/${id}`, data).then(r => r.data);
+export const generateInboxReply = (id, instruction = '') =>
+  API.post(`/api/inbox/${id}/generate-reply`, { instruction }).then(r => r.data);
+export const sendInboxReply = (id, data = {}) =>
+  API.post(`/api/inbox/${id}/send-reply`, data).then(r => r.data);
+export const promoteEmailToLead = (id) =>
+  API.post(`/api/inbox/${id}/create-lead`).then(r => r.data);
+
+// ==================== COMMAND AGENT & DAILY REPORTS ====================
+export const askCommandAgent = (command) =>
+  API.post('/api/command/ask', { command }).then(r => r.data);
+export const getCommandHistory = (limit = 30) =>
+  API.get('/api/command/history', { params: { limit } }).then(r => r.data);
+export const getOrgSnapshot = () =>
+  API.get('/api/command/snapshot').then(r => r.data);
+export const getDailyReports = (limit = 30) =>
+  API.get('/api/command/reports', { params: { limit } }).then(r => r.data);
+export const getDailyReportDetail = (id) =>
+  API.get(`/api/command/reports/${id}`).then(r => r.data);
+export const generateDailyReport = (data = { period: 'manual', send_email: false }) =>
+  API.post('/api/command/reports/generate', data).then(r => r.data);
 
 // ==================== ALIASES ====================
 export const getActivity          = getActivityLogs;

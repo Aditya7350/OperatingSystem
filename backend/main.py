@@ -32,7 +32,7 @@ from src.config.logger import logger
 from src.services.socket_manager import socket_app, manager
 from src.scheduler import start_scheduler
 
-# ── Route imports ─────────────────────────────────────────────
+# Route imports 
 from src.routes.auth import router as auth_router
 from src.routes.agents import router as agents_router
 from src.routes.tasks import router as tasks_router
@@ -46,7 +46,7 @@ from src.routes.attendance import router as attendance_router
 import src.routes.agents
 print(src.routes.agents.__file__)
 
-# ── Tracking System routes ────────────────────────────────────
+# Tracking System routes
 from src.routes.work_logs import router as work_logs_router
 from src.routes.leaves import router as leaves_router
 from src.routes.breaks import router as breaks_router
@@ -58,16 +58,19 @@ from src.routes.performance import router as performance_router
 from src.routes.payroll import router as payroll_router
 from src.routes.location import router as location_router
 from src.routes.orchestration import router as orchestration_router
+from src.routes.acquisition import router as acquisition_router
+from src.routes.inbox import router as inbox_router
+from src.routes.command_agent import router as command_router
 
 
-# ── Paths ─────────────────────────────────────────────────────
+# Paths
 BASE_DIR = Path(__file__).resolve().parent
 FRONTEND_DIR = BASE_DIR / ".." / "frontend"
 DIST_DIR = FRONTEND_DIR / "dist"
 LANDING_FILE = FRONTEND_DIR / "landing.html"
 
 
-# ── Lifespan: startup & shutdown ──────────────────────────────
+# Lifespan: startup & shutdown
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await create_pool()
@@ -84,7 +87,7 @@ async def lifespan(app: FastAPI):
     logger.info("Server shut down.")
 
 
-# ── App init ──────────────────────────────────────────────────
+# App init
 app = FastAPI(
     title="AI Business OS v2",
     version="2.0.0",
@@ -93,12 +96,12 @@ app = FastAPI(
     redoc_url="/api/redoc",
 )
 
-# ── Rate limiter ──────────────────────────────────────────────
+# Rate limiter
 limiter = Limiter(key_func=get_remote_address, default_limits=["300/minute"])
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# ── CORS ──────────────────────────────────────────────────────
+# CORS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -108,7 +111,7 @@ app.add_middleware(
 )
 
 
-# ── Security headers ──────────────────────────────────────────
+# Security headers
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
@@ -119,14 +122,14 @@ async def security_headers(request: Request, call_next):
     return response
 
 
-# ── Health check ──────────────────────────────────────────────
+# Health check
 @app.get("/health")
 async def health_check():
     from datetime import datetime, timezone
     return {"status": "ok", "ts": datetime.now(timezone.utc).isoformat()}
 
 
-# ── API routes ────────────────────────────────────────────────
+# API routes 
 app.include_router(auth_router,          prefix="/api/auth",        tags=["Auth"])
 app.include_router(self_register_router, prefix="/api/auth",        tags=["Auth"])
 app.include_router(attendance_router,    prefix="/api/attendance",  tags=["Attendance"])
@@ -138,8 +141,11 @@ app.include_router(users_router,         prefix="/api/users",       tags=["Users
 app.include_router(assignments_router,   prefix="/api/assignments", tags=["Assignments"])
 app.include_router(whatsapp_router,      prefix="/api/whatsapp",    tags=["WhatsApp"])
 app.include_router(orchestration_router, prefix="/api/orchestration", tags=["Orchestration"])
+app.include_router(acquisition_router, prefix="/api/acquisition", tags=["Acquisition"])
+app.include_router(inbox_router, prefix="/api/inbox", tags=["Inbox"])
+app.include_router(command_router, prefix="/api/command", tags=["Command Agent"])
 
-# ── Tracking System routes ────────────────────────────────────
+#Tracking System routes 
 app.include_router(work_logs_router,    prefix="/api/work-logs",    tags=["Work Logs"])
 app.include_router(leaves_router,       prefix="/api/leaves",       tags=["Leaves"])
 app.include_router(breaks_router,       prefix="/api/breaks",       tags=["Breaks"])
@@ -151,10 +157,10 @@ app.include_router(performance_router,  prefix="/api/performance",  tags=["Perfo
 app.include_router(payroll_router,      prefix="/api/payroll",      tags=["Payroll"])
 app.include_router(location_router,     prefix="/api/location",     tags=["Location"])
 
-# ── Socket.IO ─────────────────────────────────────────────────
+# Socket.IO
 app.mount("/socket.io", socket_app)
 
-# ── Serve Frontend ────────────────────────────────────────────
+# Serve Frontend
 if DIST_DIR.exists() and (DIST_DIR / "assets").exists():
     app.mount("/assets", StaticFiles(directory=str(DIST_DIR / "assets")), name="static-assets")
 
@@ -193,7 +199,7 @@ async def serve_frontend(request: Request, full_path: str):
     return JSONResponse({"message": "AI Business OS v2 — API running"})
 
 
-# ── Global error handler ──────────────────────────────────────
+# Global error handler
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     logger.error(f"{exc}", exc_info=True)
@@ -207,7 +213,7 @@ for route in app.routes:
     if path is not None:
         method_text = ",".join(sorted(methods)) if methods else ""
         print(f"{method_text:15} {path}")
-# ── Run ───────────────────────────────────────────────────────
+# Run 
 # if __name__ == "__main__":
 #     import uvicorn
 #     port = int(os.getenv("PORT", 4000))

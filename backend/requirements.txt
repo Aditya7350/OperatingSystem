@@ -26,8 +26,9 @@ python-dotenv>=1.0.1
 # Scheduler
 APScheduler>=3.10.4
 
-# AI — Anthropic Claude SDK
+# AI — Anthropic Claude SDK & OpenAI SDK
 anthropic>=0.34.0
+openai>=1.0.0
 
 # WhatsApp — Twilio
 twilio>=9.3.0

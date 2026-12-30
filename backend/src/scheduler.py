@@ -4,11 +4,80 @@
 # ============================================================
 import os
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from config.logger import logger
+from zoneinfo import ZoneInfo
+from src.config.logger import logger
 
-scheduler = AsyncIOScheduler()
+scheduler = AsyncIOScheduler(timezone=ZoneInfo("Asia/Kolkata"))
 
 SERVER_URL = os.getenv("SERVER_URL", "http://localhost:4000")
+
+
+async def acquisition_lead_finder_job():
+    try:
+        from src.services.acquisition_service import run_lead_finder
+        await run_lead_finder(25)
+    except Exception as exc:
+        logger.error(f"[Acquisition] Lead finder failed: {exc}")
+
+
+async def acquisition_lead_checker_job():
+    try:
+        from src.services.acquisition_service import run_lead_checker
+        await run_lead_checker(50)
+    except Exception as exc:
+        logger.error(f"[Acquisition] Lead checker failed: {exc}")
+
+
+async def acquisition_dm_writer_job():
+    try:
+        from src.services.acquisition_service import run_dm_writer
+        await run_dm_writer()
+    except Exception as exc:
+        logger.error(f"[Acquisition] DM writer failed: {exc}")
+
+
+async def acquisition_digest_job():
+    try:
+        from src.services.acquisition_service import send_digest
+        await send_digest()
+    except Exception as exc:
+        logger.error(f"[Acquisition] CRM/digest failed: {exc}")
+
+
+async def acquisition_followup_job():
+    try:
+        from src.services.acquisition_service import run_followup_bot
+        await run_followup_bot()
+    except Exception as exc:
+        logger.error(f"[Acquisition] Follow-up bot failed: {exc}")
+
+
+async def acquisition_call_booker_job():
+    try:
+        from src.services.acquisition_service import run_call_booker
+        await run_call_booker()
+    except Exception as exc:
+        logger.error(f"[Acquisition] Call booker failed: {exc}")
+
+
+async def inbox_sync_job():
+    """Periodically check IMAP inbox and AI-triage new emails."""
+    try:
+        from src.services.inbox_service import sync_inbox, get_imap_config
+        if get_imap_config()["configured"]:
+            await sync_inbox(limit=20)
+    except Exception as exc:
+        logger.error(f"[Scheduler] Inbox sync failed: {exc}")
+
+
+async def daily_executive_report_job():
+    """Generate unified daily executive briefing and email it to all admins."""
+    try:
+        from src.services.executive_report_service import generate_executive_report
+        await generate_executive_report(period="daily", send_email=True)
+        logger.info("[Scheduler] Daily executive report generated & emailed")
+    except Exception as exc:
+        logger.error(f"[Scheduler] Daily executive report failed: {exc}")
 
 
 # ── Job: Morning Digest (9:00 AM Mon-Fri) ────────────────────
@@ -196,6 +265,14 @@ async def yearly_leave_reset():
 def start_scheduler():
     """Register all cron jobs and start the scheduler."""
 
+    # Overnight client acquisition (Asia/Kolkata)
+    scheduler.add_job(acquisition_lead_finder_job, "cron", hour=0, minute=0, id="acquisition_lead_finder", replace_existing=True)
+    scheduler.add_job(acquisition_lead_checker_job, "cron", hour=0, minute=30, id="acquisition_lead_checker", replace_existing=True)
+    scheduler.add_job(acquisition_dm_writer_job, "cron", hour=1, minute=30, id="acquisition_dm_writer", replace_existing=True)
+    scheduler.add_job(acquisition_followup_job, "interval", hours=6, id="acquisition_followup", replace_existing=True)
+    scheduler.add_job(acquisition_call_booker_job, "interval", minutes=15, id="acquisition_call_booker", replace_existing=True)
+    scheduler.add_job(acquisition_digest_job, "cron", hour=8, minute=0, id="acquisition_digest", replace_existing=True)
+
     # Morning digest — 9:00 AM Mon-Fri
     scheduler.add_job(morning_digest_job, "cron", hour=9, minute=0, day_of_week="mon-fri", id="morning_digest")
 
@@ -214,11 +291,22 @@ def start_scheduler():
     # Yearly leave reset — Jan 1 midnight
     scheduler.add_job(yearly_leave_reset, "cron", month=1, day=1, hour=0, minute=5, id="leave_reset")
 
+    # Inbox sync — every 30 minutes
+    scheduler.add_job(inbox_sync_job, "interval", minutes=30, id="inbox_sync", replace_existing=True)
+
+    # Unified Daily Executive Report — 8:30 AM & 6:30 PM daily (Email + Dashboard)
+    scheduler.add_job(daily_executive_report_job, "cron", hour=8, minute=30, id="exec_report_morning", replace_existing=True)
+    scheduler.add_job(daily_executive_report_job, "cron", hour=18, minute=30, id="exec_report_evening", replace_existing=True)
+
     scheduler.start()
-    logger.info("📅 Scheduler started — 6 jobs registered")
-    logger.info("   • 09:00 Mon-Fri  → Morning digest")
-    logger.info("   • 10:30 Mon-Fri  → Auto-mark absent")
-    logger.info("   • 18:00 Mon-Fri  → Overdue alerts")
-    logger.info("   • 19:00 Daily    → Overtime detection")
-    logger.info("   • 09:30 Monday   → Work log reminders")
-    logger.info("   • Jan 1 00:05    → Leave balance reset")
+    jobs = scheduler.get_jobs()
+    logger.info(f"📅 Scheduler started — {len(jobs)} jobs registered")
+    logger.info("   • 00:00 / 00:30 / 01:30 → Acquisition pipeline (Find / Qualify / Draft)")
+    logger.info("   • Every 30m             → IMAP inbox sync & AI triage")
+    logger.info("   • 08:30 & 18:30 Daily   → Unified Executive Report (Dashboard + Email)")
+    logger.info("   • 09:00 Mon-Fri         → WhatsApp morning digest")
+    logger.info("   • 10:30 Mon-Fri         → Auto-mark absent")
+    logger.info("   • 18:00 Mon-Fri         → Overdue alerts")
+    logger.info("   • 19:00 Daily           → Overtime detection")
+    logger.info("   • 09:30 Monday          → Work log reminders")
+    logger.info("   • Jan 1 00:05           → Leave balance reset")

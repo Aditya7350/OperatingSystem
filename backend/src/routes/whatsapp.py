@@ -6,12 +6,12 @@
 import os
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
-from middleware.auth import require_admin
-from services.whatsappService import send_whatsapp, run_morning_digest, run_overdue_alert
+from src.middleware.auth import require_admin
+from src.services.whatsappService import send_whatsapp, run_morning_digest, run_overdue_alert
 
 router = APIRouter()
 
-SERVER_URL = os.getenv("SERVER_URL", "http://192.168.1.12:3000")
+SERVER_URL = os.getenv("SERVER_URL", "http://192.168.1.12:4000")
 
 
 class TestRequest(BaseModel):
@@ -56,11 +56,8 @@ async def trigger_overdue(admin: dict = Depends(require_admin)):
     return {"success": True, "message": "Overdue alert sent to all admins"}
 
 from src.config.db import fetch_all
-from services.whatsappService import add_contact
-from fastapi import APIRouter, Depends
-from src.config.db import fetch_all
+from src.services.whatsappService import add_contact
 from src.config.logger import logger
-from middleware.auth import require_admin
 
 @router.post("/sync-contacts")
 async def sync_employees_to_wati(admin: dict = Depends(require_admin)):

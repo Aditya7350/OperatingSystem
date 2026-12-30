@@ -43,6 +43,8 @@ psql -U postgres -c "CREATE DATABASE ai_business_os;"
 
 # Run the schema (seeds 8 agents automatically)
 psql -U postgres -d ai_business_os -f ../database/schema.sql
+psql -U postgres -d ai_business_os -f ../database/migration_v2.sql
+psql -U postgres -d ai_business_os -f ../database/migration_employee_profile.sql
 ```
 
 ### 3. Backend Environment
